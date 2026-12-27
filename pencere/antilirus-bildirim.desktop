@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=AntiLiRus bildirimleri
+Comment=Canlı korumanın bulgularını masaüstünde gösterir
+Exec=antilirus bildir
+Icon=antilirus
+NoDisplay=true

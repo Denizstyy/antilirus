@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    install -d -m 2750 -g adm /var/log/antilirus
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload || true
+        systemctl enable --now antilirus-guncelle.timer || true
+        # Canlı koruma kendiliğinden açılmaz; açıksa yeni sürümle sürer.
+        systemctl try-restart antilirus.service || true
+    fi
+fi

@@ -9,11 +9,13 @@ use std::sync::{mpsc, Mutex};
 use std::time::Instant;
 
 use antilirus::guard::{Event as GuardEvent, Guard};
+use antilirus::log::{self, Record};
 use antilirus::packages::{Check, PackageDb};
 use antilirus::quarantine::{is_root, keep_reason, running_from, Store};
 use antilirus::rules::{builtin_text, RuleSet};
 use antilirus::scan::{parse_hashes, Finding, Report, Scanner, Verdict};
 use antilirus::system::{self, SystemReport};
+use antilirus::update;
 use antilirus::walk::walk;
 
 const HELP: &str = "AntiLiRus - Linux için antivirüs
@@ -27,9 +29,12 @@ Kullanım:
                               kadar çalışır (Ctrl+C). sudo ile bütün diskleri
                               izler ve zararlı programı başlamadan engeller
   antilirus karantina         Karantinadaki dosyaları listeler
-  antilirus karantina ekle <dosya>...
+  antilirus karantina ekle [--zorla] <dosya>...
   antilirus karantina geri <numara> [--hedef <yol>]
   antilirus karantina sil <numara>
+  sudo antilirus guncelle     Bilinen zararlı listesini indirir
+  sudo antilirus anahtar      Güncelleme için abuse.ch anahtarını kaydeder
+  antilirus durum             Sürümü ve listenin durumunu gösterir
   antilirus kurallar          Yüklü imza kurallarını listeler
   antilirus yardim            Bu metni gösterir
 
@@ -56,6 +61,8 @@ struct Options {
     jobs: Option<usize>,
     json: bool,
     quarantine: bool,
+    /// Olayları ekranın yanında kayıt dosyasına da yaz (servis kullanır).
+    log: bool,
     verbose: bool,
 }
 
@@ -86,6 +93,10 @@ fn main() -> ExitCode {
         Some("sistem") => parse_options(args).and_then(|o| inspect_system(&o)),
         Some("koru") => parse_options(args).and_then(|o| guard(&o)),
         Some("karantina") => quarantine(&args.collect::<Vec<_>>()),
+        Some("guncelle") => run_update(),
+        Some("anahtar") => save_key(),
+        Some("durum") => status(args.any(|a| a == "--json")),
+        Some("bildir") => notify_desktop(),
         Some("kurallar") => list_rules(),
         Some("yardim" | "yardım" | "--help" | "-h") => print(HELP).map(|()| 0),
         None => {
@@ -124,6 +135,7 @@ fn parse_options(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<O
             "--" => only_paths = true,
             "--json" => o.json = true,
             "--karantina" => o.quarantine = true,
+            "--kayit" => o.log = true,
             "--ayrintili" => o.verbose = true,
             "--haric" => o.exclude.push(resolve(Path::new(&value()?))?),
             "--ozetler" => o.hash_files.push(value()?.into()),
@@ -162,6 +174,12 @@ fn list_rules() -> Result<u8, String> {
 
 fn load_scanner(o: &Options) -> Result<Scanner, String> {
     let mut scanner = Scanner { rules: load_rules(&o.rule_files)?, hashes: Default::default(), allowed: Default::default() };
+    match std::fs::read_to_string(update::HASH_FILE).map(|t| parse_hashes(&t)) {
+        Ok(Ok(list)) => scanner.hashes.extend(list),
+        Ok(Err(e)) => eprintln!("Uyarı: {} kullanılamıyor: {e}", update::HASH_FILE),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => eprintln!("Uyarı: {} okunamadı: {}", update::HASH_FILE, explain(&e)),
+    }
     // Depo yoksa ya da okunamıyorsa güvenilen dosya da yoktur.
     scanner.allowed = open_store().and_then(|s| s.allowed().map_err(|e| explain(&e))).unwrap_or_default();
     for path in &o.hash_files {
@@ -251,9 +269,31 @@ fn quarantine(args: &[std::ffi::OsString]) -> Result<u8, String> {
             }
             print(&if entries.is_empty() { "Karantina boş.\n".into() } else { out }).map(|()| 0)
         }
-        ["ekle", _, ..] => {
+        ["liste", "--json"] => {
+            let entries = store.list().map_err(|e| explain(&e))?;
+            let items = entries.iter().map(|e| {
+                format!(
+                    "{{\"no\":{},\"yol\":{},\"neden\":{},\"boyut\":{},\"zaman\":{}}}",
+                    quote(&e.id),
+                    quote(&e.path.to_string_lossy()),
+                    quote(&e.reason),
+                    e.size,
+                    e.time
+                )
+            });
+            print(&(array(items) + "\n")).map(|()| 0)
+        }
+        ["ekle", rest @ ..] if !rest.is_empty() && *rest != ["--zorla"] => {
+            let force = rest[0] == "--zorla";
+            let packages = PackageDb::load(Path::new("/"));
             let mut code = 0;
-            for path in args[1..].iter().map(Path::new) {
+            for path in args[1 + usize::from(force)..].iter().map(Path::new) {
+                let real = path.canonicalize().unwrap_or_else(|_| path.into());
+                if let Some(reason) = keep_reason(&real, packages.as_ref()).filter(|_| !force) {
+                    eprintln!("{}: alınmadı: {reason}. Yine de almak için --zorla ekle", show(path));
+                    code = 2;
+                    continue;
+                }
                 match move_to_store(&store, path, None, "elle eklendi") {
                     Ok(text) => print(&format!("{}: {text}\n", show(path)))?,
                     Err(e) => {
@@ -272,22 +312,129 @@ fn quarantine(args: &[std::ffi::OsString]) -> Result<u8, String> {
             store.delete(id).map_err(|e| explain(&e))?;
             print("Kalıcı olarak silindi.\n").map(|()| 0)
         }
-        _ => Err("kullanım: antilirus karantina [liste | ekle <dosya>... | geri <numara> [--hedef <yol>] | sil <numara>]".into()),
+        _ => Err("kullanım: antilirus karantina [liste | ekle [--zorla] <dosya>... | geri <numara> [--hedef <yol>] | sil <numara>]".into()),
     }
 }
 
 fn guard(o: &Options) -> Result<u8, String> {
+    if o.log && !is_root() {
+        return Err("--kayit yalnızca root ile kullanılır".into());
+    }
     if !o.exclude.is_empty() || o.jobs.is_some() || o.json {
         return Err("'koru' komutu --haric, --is ya da --json almaz".into());
     }
     let scanner = load_scanner(o)?;
     let store = open_store()?;
     let notify = |event: GuardEvent| {
+        if o.log {
+            if let Err(e) = log::append(Path::new(log::LOG_FILE), &record(&event)) {
+                eprintln!("Uyarı: olay kaydedilemedi: {}", explain(&e));
+            }
+        }
         // Çıktı kapansa bile koruma sürmeli.
         let _ = print(&describe(event));
     };
     let guard = Guard { scanner: &scanner, store: &store, quarantine: o.quarantine, paths: o.paths.clone(), notify: &notify };
     guard.run().map(|()| 0).map_err(|e| format!("canlı koruma başlatılamadı: {}", explain(&e)))
+}
+
+fn record(event: &GuardEvent) -> Record {
+    let base = Record { time: log::now(), ..Default::default() };
+    match event {
+        GuardEvent::Started { .. } => Record { kind: "basladi".into(), text: "Canlı koruma açıldı".into(), ..base },
+        GuardEvent::Detected { path, report, blocked } => Record {
+            kind: "bulgu".into(),
+            verdict: verdict_id(report.verdict()).into(),
+            blocked: *blocked,
+            path: path.to_string_lossy().into(),
+            text: report.findings.iter().map(|f| f.description.as_str()).collect::<Vec<_>>().join("; "),
+            ..base
+        },
+        GuardEvent::Quarantined(entry) => {
+            Record { kind: "karantina".into(), path: entry.path.to_string_lossy().into(), text: format!("Karantinaya alındı, numarası {}", entry.id), ..base }
+        }
+        GuardEvent::Kept { path, reason } => {
+            Record { kind: "uyari".into(), path: path.to_string_lossy().into(), text: format!("Karantinaya alınmadı: {reason}"), ..base }
+        }
+        GuardEvent::Warning(text) => Record { kind: "uyari".into(), text: text.clone(), ..base },
+    }
+}
+
+fn verdict_id(v: Verdict) -> &'static str {
+    match v {
+        Verdict::Malicious => "zararli",
+        Verdict::Suspicious => "supheli",
+        Verdict::Clean => "not",
+    }
+}
+
+fn need_root(command: &str) -> Result<(), String> {
+    if is_root() {
+        return Ok(());
+    }
+    Err(format!("bu komut yönetici yetkisi ister: sudo antilirus {command}"))
+}
+
+fn run_update() -> Result<u8, String> {
+    need_root("guncelle")?;
+    let done = update::update(Path::new(update::KEY_FILE), Path::new(update::HASH_FILE)).map_err(|e| explain(&e))?;
+    print(&format!("Liste güncellendi: {} yeni kayıt, toplam {}.\n", done.added, done.total)).map(|()| 0)
+}
+
+fn save_key() -> Result<u8, String> {
+    need_root("anahtar")?;
+    if io::stdin().is_terminal() {
+        print("https://auth.abuse.ch adresinden aldığın anahtarı yapıştır: ")?;
+        let _ = io::stdout().flush();
+    }
+    let mut key = String::new();
+    io::stdin().read_line(&mut key).map_err(|e| explain(&e))?;
+    update::save_key(Path::new(update::KEY_FILE), key.trim()).map_err(|e| explain(&e))?;
+    print("Anahtar kaydedildi.\n").map(|()| 0)
+}
+
+fn status(json: bool) -> Result<u8, String> {
+    let rules = load_rules(&[])?.list().count();
+    let hashes = std::fs::read_to_string(update::HASH_FILE).ok().and_then(|t| parse_hashes(&t).ok()).map_or(0, |h| h.len());
+    let updated = std::fs::metadata(update::HASH_FILE).map_or(0, |m| m.mtime().max(0) as u64);
+    let version = env!("CARGO_PKG_VERSION");
+    if json {
+        return print(&format!("{{\"surum\":{},\"kural\":{rules},\"ozet\":{hashes},\"guncelleme\":{updated}}}\n", quote(version))).map(|()| 0);
+    }
+    let updated = if updated == 0 { "hiç güncellenmedi".into() } else { date(updated) };
+    print(&format!("AntiLiRus {version}\nYerleşik kural: {rules}\nBilinen zararlı listesi: {hashes} kayıt ({updated})\n")).map(|()| 0)
+}
+
+/// Oturum açılınca arka planda çalışır, korumanın bulgularını masaüstünde gösterir.
+fn notify_desktop() -> Result<u8, String> {
+    if is_root() {
+        return Err("'bildir' masaüstü kullanıcısıyla çalışır, root ile değil".into());
+    }
+    let mut last: Option<(String, u64)> = None;
+    log::follow(Path::new(log::LOG_FILE), |r| {
+        let title = match (r.kind.as_str(), r.verdict.as_str()) {
+            ("bulgu", "zararli") if r.blocked => "Zararlı program engellendi",
+            ("bulgu", "zararli") => "Zararlı dosya bulundu",
+            ("bulgu", _) => "Şüpheli dosya bulundu",
+            ("karantina", _) => "Dosya karantinaya alındı",
+            _ => return,
+        };
+        // Kendini sürekli yeniden başlatan bir zararlı ekranı doldurmasın.
+        let key = format!("{title}{}", r.path);
+        if last.as_ref().is_some_and(|(k, t)| *k == key && r.time < t + 60) {
+            return;
+        }
+        last = Some((key, r.time));
+        let body = format!("{}\n{}", clean(&r.path), clean(&r.text)).replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        let result = std::process::Command::new("notify-send")
+            .args(["--app-name=AntiLiRus", "--icon=antilirus", "--urgency=critical", "--", title, &body])
+            .status();
+        if let Err(e) = result {
+            eprintln!("Bildirim gösterilemedi: {}", explain(&e));
+        }
+    })
+    .map(|()| 0)
+    .map_err(|e| format!("olay kaydı izlenemiyor: {}", explain(&e)))
 }
 
 fn describe(event: GuardEvent) -> String {
@@ -373,16 +520,11 @@ fn system_human(r: &SystemReport, verbose: bool) -> String {
 
 fn system_json(r: &SystemReport) -> String {
     let items = r.items.iter().map(|i| {
-        let verdict = match i.verdict() {
-            Verdict::Malicious => "zararli",
-            Verdict::Suspicious => "supheli",
-            Verdict::Clean => "not",
-        };
         format!(
             "{{\"alan\":{},\"konu\":{},\"karar\":{},\"puan\":{},\"bulgular\":{}}}",
             quote(i.area),
             quote(&i.subject),
-            quote(verdict),
+            quote(verdict_id(i.verdict())),
             i.score(),
             findings_json(&i.findings)
         )
@@ -534,7 +676,7 @@ fn json(s: &Summary) -> String {
         format!(
             "{{\"yol\":{},\"karar\":{},\"puan\":{},\"sha256\":{},\"boyut\":{},\"bulgular\":{}}}",
             quote(&path.to_string_lossy()),
-            quote(if r.verdict() == Verdict::Malicious { "zararli" } else { "supheli" }),
+            quote(verdict_id(r.verdict())),
             r.score,
             quote(&r.sha256),
             r.size,

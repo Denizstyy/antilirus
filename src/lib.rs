@@ -3,6 +3,7 @@
 
 pub mod elf;
 pub mod guard;
+pub mod log;
 pub mod matcher;
 pub mod md5;
 pub mod packages;
@@ -13,4 +14,5 @@ pub mod script;
 pub mod sha256;
 mod sys;
 pub mod system;
+pub mod update;
 pub mod walk;

@@ -1,0 +1,14 @@
+#!/bin/sh
+set -e
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+fi
+if [ "$1" = purge ]; then
+    rm -rf /var/log/antilirus /etc/antilirus
+    rm -f /var/lib/antilirus/ozetler
+    # Karantinada kullanıcının dosyaları olabilir; onlar silinmez.
+    rmdir /var/lib/antilirus/karantina /var/lib/antilirus 2>/dev/null || true
+    if [ -d /var/lib/antilirus ]; then
+        echo "Karantinadaki dosyalar /var/lib/antilirus içinde bırakıldı."
+    fi
+fi

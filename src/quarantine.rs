@@ -96,6 +96,10 @@ impl Store {
     }
 
     fn create(&self) -> io::Result<()> {
+        // Üst klasörde herkesin okuyabildiği zararlı listesi de durur.
+        if let Some(parent) = self.dir.parent() {
+            DirBuilder::new().recursive(true).mode(0o755).create(parent)?;
+        }
         DirBuilder::new().recursive(true).mode(0o700).create(&self.dir)?;
         fs::set_permissions(&self.dir, Permissions::from_mode(0o700))
     }

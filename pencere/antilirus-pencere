@@ -1,0 +1,493 @@
+#!/usr/bin/python3
+"""AntiLiRus masaüstü penceresi.
+
+Bütün işi /usr/bin/antilirus yapar; pencere onu çalıştırıp sonucunu gösterir.
+Pencere normal kullanıcı olarak çalışır, yetki gereken komutlar pkexec ile sorulur.
+"""
+
+import json
+import os
+import time
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
+
+PROGRAM = "/usr/bin/antilirus"
+SERVICE = "antilirus.service"
+LOG = "/var/log/antilirus/olaylar.log"
+KEY_PAGE = "https://auth.abuse.ch"
+LABELS = {"zararli": "Zararlı", "supheli": "Şüpheli"}
+
+CSS = b"""
+.durum { font-size: 22px; font-weight: bold; }
+.zararli { color: @error_color; font-weight: bold; }
+.supheli { color: @warning_color; font-weight: bold; }
+.satir { padding: 10px 12px; }
+"""
+
+
+def when(seconds):
+    return time.strftime("%d.%m.%Y %H:%M", time.localtime(seconds))
+
+
+def label(text, css=None, dim=False, selectable=False):
+    # Gtk.Label metni biçim olarak yorumlamaz; dosya adları güvenle gösterilir.
+    out = Gtk.Label(label=text, xalign=0, wrap=True, selectable=selectable)
+    out.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    if css:
+        out.get_style_context().add_class(css)
+    if dim:
+        out.get_style_context().add_class("dim-label")
+    return out
+
+
+def button(text, action, css=None):
+    out = Gtk.Button(label=text, valign=Gtk.Align.CENTER)
+    out.connect("clicked", lambda _b: action())
+    if css:
+        out.get_style_context().add_class(css)
+    return out
+
+
+def page():
+    return Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=18)
+
+
+def scrolled_list(empty_text):
+    rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+    placeholder = label(empty_text, dim=True)
+    placeholder.set_property("margin", 24)
+    placeholder.set_xalign(0.5)
+    placeholder.show()
+    rows.set_placeholder(placeholder)
+    scroll = Gtk.ScrolledWindow(vexpand=True, shadow_type=Gtk.ShadowType.IN)
+    scroll.add(rows)
+    return rows, scroll
+
+
+def clear(rows):
+    for child in rows.get_children():
+        rows.remove(child)
+
+
+class Window(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="AntiLiRus", default_width=820, default_height=600)
+        self.set_icon_name("antilirus")
+        self.running = None
+        self.switching = False
+
+        stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        stack.add_titled(self.build_status(), "durum", "Durum")
+        stack.add_titled(self.build_scan(), "tara", "Tara")
+        stack.add_titled(self.build_quarantine(), "karantina", "Karantina")
+        stack.add_titled(self.build_events(), "olaylar", "Olaylar")
+        stack.connect("notify::visible-child-name", lambda s, _p: self.refresh(s.get_visible_child_name()))
+        self.stack = stack
+        header = Gtk.HeaderBar(show_close_button=True)
+        header.set_custom_title(Gtk.StackSwitcher(stack=stack))
+        self.set_titlebar(header)
+        self.add(stack)
+        self.refresh("durum")
+
+    # Komut çalıştırma
+
+    def run(self, args, done, root=False, stdin=None):
+        """Komutu arka planda çalıştırır, bitince done(kod, çıktı, hata) çağırır."""
+        argv = (["pkexec"] if root else []) + args
+        flags = Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE
+        if stdin is not None:
+            flags |= Gio.SubprocessFlags.STDIN_PIPE
+        try:
+            process = Gio.Subprocess.new(argv, flags)
+        except GLib.Error as error:
+            done(-1, "", f"{argv[0]} çalıştırılamadı: {error.message}")
+            return None
+
+        def finished(proc, result):
+            try:
+                _ok, out, err = proc.communicate_utf8_finish(result)
+            except GLib.Error as error:
+                done(-1, "", error.message)
+                return
+            code = proc.get_exit_status() if proc.get_if_exited() else -1
+            # pkexec 126 ve 127'yi vazgeçme ya da yetki reddi için kullanır.
+            if root and code in (126, 127):
+                done(code, out or "", "Yönetici izni verilmedi.")
+            else:
+                done(code, out or "", (err or "").strip())
+
+        process.communicate_utf8_async(stdin, None, finished)
+        return process
+
+    def error(self, title, text):
+        dialog = Gtk.MessageDialog(
+            transient_for=self, modal=True, message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.CLOSE, text=title
+        )
+        dialog.format_secondary_text(text or "Bilinmeyen hata.")
+        dialog.run()
+        dialog.destroy()
+
+    def confirm(self, title, text, action):
+        dialog = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION, text=title)
+        dialog.format_secondary_text(text)
+        dialog.add_buttons("Vazgeç", Gtk.ResponseType.CANCEL, action, Gtk.ResponseType.OK)
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+        answer = dialog.run()
+        dialog.destroy()
+        return answer == Gtk.ResponseType.OK
+
+    def refresh(self, name):
+        if name == "durum":
+            self.refresh_status()
+        elif name == "karantina":
+            self.refresh_quarantine()
+        elif name == "olaylar":
+            self.refresh_events()
+
+    # Durum
+
+    def build_status(self):
+        box = page()
+        self.state = label("", css="durum")
+        self.state_note = label("", dim=True)
+        box.add(self.state)
+        box.add(self.state_note)
+
+        row = Gtk.Box(spacing=12, margin_top=12)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        text.add(label("Canlı koruma"))
+        text.add(label("Zararlı programları başlamadan engeller ve bilgisayar açılınca kendiliğinden başlar.", dim=True))
+        row.pack_start(text, True, True, 0)
+        self.protection = Gtk.Switch(valign=Gtk.Align.CENTER)
+        self.protection.connect("state-set", self.toggle_protection)
+        row.add(self.protection)
+        box.add(row)
+
+        row = Gtk.Box(spacing=12, margin_top=12)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        text.add(label("Bilinen zararlı listesi"))
+        self.hashes = label("", dim=True)
+        text.add(self.hashes)
+        row.pack_start(text, True, True, 0)
+        self.update_button = button("Güncelle", self.update)
+        row.add(self.update_button)
+        box.add(row)
+        self.version = label("", dim=True)
+        box.pack_end(self.version, False, False, 0)
+        return box
+
+    def refresh_status(self):
+        def service(_code, out, _err):
+            active = out.strip() == "active"
+            self.switching = True
+            self.protection.set_active(active)
+            self.protection.set_state(active)
+            self.switching = False
+            self.state.set_text("Koruma açık" if active else "Koruma kapalı")
+            self.state_note.set_text(
+                "Yeni ve değişen dosyalar anında taranıyor." if active else "Dosyalar yalnızca sen tarama başlattığında denetlenir."
+            )
+
+        def info(_code, out, err):
+            try:
+                data = json.loads(out)
+            except ValueError:
+                self.hashes.set_text(err or "Okunamadı")
+                return
+            updated = when(data["guncelleme"]) if data["guncelleme"] else "henüz indirilmedi"
+            self.hashes.set_text(f"{data['ozet']} kayıt, son güncelleme: {updated}")
+            self.version.set_text(f"Sürüm {data['surum']}, {data['kural']} yerleşik kural")
+
+        self.run(["systemctl", "is-active", SERVICE], service)
+        self.run([PROGRAM, "durum", "--json"], info)
+
+    def toggle_protection(self, _switch, wanted):
+        if self.switching:
+            return False
+
+        def done(code, _out, err):
+            self.protection.set_sensitive(True)
+            if code != 0:
+                self.error("Canlı koruma değiştirilemedi", err)
+            self.refresh_status()
+
+        self.protection.set_sensitive(False)
+        self.run(["systemctl", "enable" if wanted else "disable", "--now", SERVICE], done, root=True)
+        return True
+
+    def update(self):
+        def done(code, out, err):
+            self.update_button.set_sensitive(True)
+            if code == 0:
+                self.refresh_status()
+                self.hashes.set_text(out.strip())
+            elif "anahtar" in err:
+                self.ask_key(err)
+            else:
+                self.error("Liste güncellenemedi", err)
+
+        self.update_button.set_sensitive(False)
+        self.run([PROGRAM, "guncelle"], done, root=True)
+
+    def ask_key(self, reason):
+        dialog = Gtk.Dialog(title="Güncelleme anahtarı", transient_for=self, modal=True)
+        dialog.add_buttons("Vazgeç", Gtk.ResponseType.CANCEL, "Kaydet ve güncelle", Gtk.ResponseType.OK)
+        box = dialog.get_content_area()
+        box.set_property("margin", 18)
+        box.set_spacing(12)
+        box.add(label(reason.removeprefix("Hata: ")))
+        box.add(Gtk.LinkButton(uri=KEY_PAGE, label="Ücretsiz anahtar al"))
+        entry = Gtk.Entry(placeholder_text="Auth-Key")
+        box.add(entry)
+        box.show_all()
+        answer, key = dialog.run(), entry.get_text().strip()
+        dialog.destroy()
+        if answer != Gtk.ResponseType.OK or not key:
+            return
+
+        def saved(code, _out, err):
+            if code == 0:
+                self.update()
+            else:
+                self.error("Anahtar kaydedilemedi", err)
+
+        self.run([PROGRAM, "anahtar"], saved, root=True, stdin=key + "\n")
+
+    # Tarama
+
+    def build_scan(self):
+        box = page()
+        row = Gtk.Box(spacing=8)
+        self.scan_buttons = [
+            button("Klasör seç ve tara", self.choose_folder, css="suggested-action"),
+            button("Ev klasörümü tara", lambda: self.scan(os.path.expanduser("~"))),
+            button("Sistemi denetle", self.inspect),
+        ]
+        for item in self.scan_buttons:
+            row.add(item)
+        self.spinner = Gtk.Spinner()
+        self.cancel_button = button("Durdur", self.cancel)
+        row.pack_end(self.cancel_button, False, False, 0)
+        row.pack_end(self.spinner, False, False, 0)
+        box.add(row)
+        self.summary = label("Tarama hiçbir dosyayı silmez ya da yerinden oynatmaz.", dim=True)
+        box.add(self.summary)
+        self.results, scroll = scrolled_list("Henüz sonuç yok")
+        box.add(scroll)
+        self.cancel_button.set_no_show_all(True)
+        return box
+
+    def busy(self, text):
+        active = text is not None
+        for item in self.scan_buttons:
+            item.set_sensitive(not active)
+        self.cancel_button.set_visible(active and self.running is not None)
+        if active:
+            self.spinner.start()
+            self.summary.set_text(text)
+            clear(self.results)
+        else:
+            self.spinner.stop()
+
+    def cancel(self):
+        if self.running:
+            self.running.force_exit()
+
+    def choose_folder(self):
+        dialog = Gtk.FileChooserDialog(title="Taranacak klasör", transient_for=self, action=Gtk.FileChooserAction.SELECT_FOLDER)
+        dialog.add_buttons("Vazgeç", Gtk.ResponseType.CANCEL, "Tara", Gtk.ResponseType.OK)
+        answer, path = dialog.run(), dialog.get_filename()
+        dialog.destroy()
+        if answer == Gtk.ResponseType.OK and path:
+            self.scan(path)
+
+    def scan(self, path):
+        def done(code, out, err):
+            self.running = None
+            self.busy(None)
+            if code == -1 and not err:
+                self.summary.set_text("Tarama durduruldu.")
+                return
+            try:
+                data = json.loads(out)
+            except ValueError:
+                self.summary.set_text("Tarama tamamlanamadı.")
+                self.error("Tarama tamamlanamadı", err)
+                return
+            found = data["tespitler"]
+            text = f"{data['taranan']} dosya tarandı, {len(found)} bulgu."
+            if data["okunamayan"]:
+                text += f" {len(data['okunamayan'])} yol okunamadı."
+            if data["kismi"]:
+                text += f" {len(data['kismi'])} büyük dosyanın yalnızca bir bölümü incelendi."
+            self.summary.set_text(text)
+            for item in found:
+                self.add_result(item["karar"], item["yol"], item["bulgular"], movable=True)
+
+        self.running = self.run([PROGRAM, "tara", "--json", "--", path], done)
+        if self.running:
+            self.busy(f"{path} taranıyor…")
+
+    def inspect(self):
+        def done(_code, out, err):
+            self.busy(None)
+            try:
+                data = json.loads(out)
+            except ValueError:
+                self.summary.set_text("Sistem denetimi tamamlanamadı.")
+                self.error("Sistem denetimi tamamlanamadı", err)
+                return
+            found = [i for i in data["bulgular"] if i["karar"] in LABELS]
+            text = f"Sistem denetlendi, {len(found)} bulgu."
+            if data["eksik"]:
+                text += " Yapılamayan: " + "; ".join(data["eksik"]) + "."
+            self.summary.set_text(text)
+            for item in found:
+                self.add_result(item["karar"], f"{item['alan']}: {item['konu']}", item["bulgular"], movable=False)
+
+        # Yönetici olarak çalışan süreci pencere durduramaz; Durdur gösterilmez.
+        self.run([PROGRAM, "sistem", "--json"], done, root=True)
+        self.busy("Sistem denetleniyor…")
+
+    def add_result(self, verdict, title, findings, movable):
+        row = Gtk.Box(spacing=12)
+        row.get_style_context().add_class("satir")
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        text.add(label(LABELS.get(verdict, verdict), css=verdict))
+        text.add(label(title, selectable=True))
+        for finding in findings:
+            text.add(label(finding["aciklama"], dim=True))
+        row.pack_start(text, True, True, 0)
+        if movable:
+            move = button("Karantinaya al", lambda: self.quarantine(title, move))
+            row.add(move)
+        row.show_all()
+        self.results.add(row)
+
+    # Karantina
+
+    def quarantine(self, path, source):
+        if not self.confirm("Dosya karantinaya alınsın mı?", f"{path}\n\nDosya yerinden kaldırılır. İstersen sonra geri koyabilirsin.", "Karantinaya al"):
+            return
+
+        def done(code, _out, err):
+            if code == 0:
+                source.set_label("Alındı")
+                source.set_sensitive(False)
+            else:
+                self.error("Karantinaya alınamadı", err)
+
+        self.run([PROGRAM, "karantina", "ekle", path], done)
+
+    def build_quarantine(self):
+        box = page()
+        row = Gtk.Box(spacing=8)
+        row.pack_start(label("Buradaki dosyalar çalışamaz. Sistem karantinası, canlı korumanın aldığı dosyalardır.", dim=True), True, True, 0)
+        row.add(button("Sistem karantinasını göster", lambda: self.refresh_quarantine(root=True)))
+        box.add(row)
+        self.stored, scroll = scrolled_list("Karantina boş")
+        box.add(scroll)
+        return box
+
+    def refresh_quarantine(self, root=False):
+        def done(code, out, err):
+            if code != 0:
+                self.error("Karantina okunamadı", err)
+                return
+            clear(self.stored)
+            for item in json.loads(out):
+                self.add_stored(item, root)
+
+        self.run([PROGRAM, "karantina", "liste", "--json"], done, root=root)
+
+    def add_stored(self, item, root):
+        row = Gtk.Box(spacing=8)
+        row.get_style_context().add_class("satir")
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        text.add(label(item["yol"], selectable=True))
+        text.add(label(f"{when(item['zaman'])}, {item['neden']}", dim=True))
+        row.pack_start(text, True, True, 0)
+
+        def act(command, title, note, action):
+            if not self.confirm(title, f"{item['yol']}\n\n{note}", action):
+                return
+
+            def done(code, _out, err):
+                if code != 0:
+                    self.error("İşlem yapılamadı", err)
+                else:
+                    self.stored.remove(row.get_parent())
+
+            self.run([PROGRAM, "karantina", command, item["no"]], done, root=root)
+
+        row.add(button("Geri koy", lambda: act("geri", "Dosya geri konsun mu?", "Bu içerik bundan sonra güvenilir sayılır ve engellenmez.", "Geri koy")))
+        row.add(button("Kalıcı sil", lambda: act("sil", "Dosya kalıcı olarak silinsin mi?", "Bu işlem geri alınamaz.", "Kalıcı sil"), css="destructive-action"))
+        row.show_all()
+        self.stored.add(row)
+
+    # Olaylar
+
+    def build_events(self):
+        box = page()
+        self.events_note = label("Canlı korumanın son kayıtları.", dim=True)
+        box.add(self.events_note)
+        self.events, scroll = scrolled_list("Henüz olay yok")
+        box.add(scroll)
+        return box
+
+    def refresh_events(self):
+        clear(self.events)
+        try:
+            with open(LOG, encoding="utf-8", errors="replace") as file:
+                lines = file.read().split("\n")
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            self.events_note.set_text(f"Olay kaydı okunamadı: {error.strerror}. Kayıtları yalnızca yönetici grubundakiler görebilir.")
+            return
+        for line in reversed(lines[-300:]):
+            fields = line.split("\t")
+            if len(fields) != 6:
+                continue
+            seconds, _kind, verdict, blocked, path, text = fields
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            box.get_style_context().add_class("satir")
+            title = LABELS.get(verdict, "")
+            if blocked == "1":
+                title += ", engellendi"
+            if title:
+                box.add(label(title, css=verdict))
+            if path:
+                box.add(label(path, selectable=True))
+            box.add(label(f"{when(int(seconds))}: {text}", dim=True))
+            box.show_all()
+            self.events.add(box)
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.antilirus.Pencere")
+
+    def do_startup(self):
+        Gtk.Application.do_startup(self)
+        style = Gtk.CssProvider()
+        style.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(self.get_window_screen(), style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    @staticmethod
+    def get_window_screen():
+        from gi.repository import Gdk
+
+        return Gdk.Screen.get_default()
+
+    def do_activate(self):
+        window = self.get_active_window() or Window(self)
+        window.show_all()
+        window.present()
+
+
+if __name__ == "__main__":
+    App().run()

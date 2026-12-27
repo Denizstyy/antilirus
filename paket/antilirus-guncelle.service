@@ -1,0 +1,10 @@
+[Unit]
+Description=AntiLiRus zararlı listesini güncelle
+ConditionPathExists=/etc/antilirus/anahtar
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/antilirus guncelle
+ExecStartPost=/usr/bin/systemctl try-restart antilirus.service

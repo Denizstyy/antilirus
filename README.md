@@ -2,7 +2,30 @@
 
 Linux için sıfırdan yazılmış antivirüs. Hazır tarama motoru ya da dış
 kütüphane kullanmaz. Tarama motoru, sistem denetimi, karantina ve
-canlı koruma hazır.
+canlı koruma ve masaüstü penceresi hazır. Yeni bir projedir ve gerçek zararlı
+örnekleriyle sınanmadı; tek korumanız olmasın.
+
+## Kurulum
+
+Debian ve Ubuntu tabanlı sistemler:
+
+    sudo apt install ./antilirus_0.4.0_amd64.deb
+
+Diğerleri: `.tar.gz` paketini açıp `sudo ./kur.sh` (systemd, GTK 3 ve
+python3-gobject gerekir). Paketleri kaynaktan üretmek için: `./paket/paketle.sh`.
+
+Canlı koruma kurulumda kapalıdır. Pencereden ya da şöyle açılır:
+
+    sudo systemctl enable --now antilirus
+
+## Zararlı listesi
+
+Bilinen zararlıların listesi abuse.ch MalwareBazaar'dan gelir ve kişisel,
+ücretsiz bir anahtar ister (https://auth.abuse.ch). Anahtar girilince liste her
+gün kendiliğinden güncellenir:
+
+    sudo antilirus anahtar
+    sudo antilirus guncelle
 
 ## Derleme ve kullanım
 
@@ -62,7 +85,8 @@ içindedir.
 ## Canlı koruma
 
 `sudo` ile (fanotify, Linux 5.0 ve üstü) bütün diskler izlenir ve zararlı program
-başlamadan engellenir. `sudo` olmadan (inotify) İndirilenler, Masaüstü ve geçici
+başlamadan engellenir. Bulgular `/var/log/antilirus/olaylar.log` dosyasına
+yazılır ve masaüstünde bildirilir. `sudo` olmadan (inotify) İndirilenler, Masaüstü ve geçici
 klasörler gibi yerler izlenir; engelleme yapılamaz.
 
 ## Bilinen sınırlar
@@ -70,7 +94,8 @@ klasörler gibi yerler izlenir; engelleme yapılamaz.
 - Canlı koruma `bash betik.sh` gibi yorumlayıcıya verilen dosyayı engelleyemez;
   dosya diske yazıldığında yakalar.
 - Karantina çalışan süreci durdurmaz, numarasını bildirir.
-- Canlı koruma bilgisayar açılınca kendiliğinden başlamaz.
+- Canlı koruma açıkken `--karantina` kendiliğinden kullanılmaz; açmak için
+  `paket/antilirus.service` içindeki nota bakın.
 
 - Çekirdeğe yerleşmiş gelişmiş bir rootkit, çalışan sistemdeki her denetimi
   kandırabilir. Kesin sonuç için diski başka bir sistemden taramak gerekir.

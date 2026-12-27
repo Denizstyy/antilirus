@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=AntiLiRus
+GenericName=Antivirüs
+Comment=Dosyaları ve sistemi zararlılara karşı tara
+Exec=antilirus-pencere
+Icon=antilirus
+Categories=System;Security;
+Keywords=virüs;antivirüs;tarama;güvenlik;
+StartupWMClass=org.antilirus.Pencere

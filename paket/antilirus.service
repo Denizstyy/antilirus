@@ -1,0 +1,18 @@
+[Unit]
+Description=AntiLiRus canlı koruma
+Documentation=file:/usr/share/doc/antilirus/README.md
+
+[Service]
+# Zararlıları karantinaya da almak için: sudo systemctl edit antilirus
+#   [Service]
+#   Environment=SECENEK=--karantina
+ExecStart=/usr/bin/antilirus koru --kayit $SECENEK
+StandardOutput=null
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE CAP_FOWNER CAP_CHOWN CAP_FSETID CAP_SYS_PTRACE
+
+[Install]
+WantedBy=multi-user.target
