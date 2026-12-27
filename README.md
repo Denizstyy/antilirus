@@ -1,0 +1,90 @@
+# AntiLiRus
+
+Linux için sıfırdan yazılmış antivirüs. Hazır tarama motoru ya da dış
+kütüphane kullanmaz. Tarama motoru, sistem denetimi, karantina ve
+canlı koruma hazır.
+
+## Derleme ve kullanım
+
+    cargo build --release
+    ./target/release/antilirus tara ~/İndirilenler
+    sudo ./target/release/antilirus tara /
+    sudo ./target/release/antilirus sistem --ayrintili
+
+    sudo ./target/release/antilirus koru
+
+`--karantina` verilmedikçe hiçbir dosya yerinden oynatılmaz. Diğer seçenekler için:
+`antilirus yardim`.
+
+## Nasıl karar verir
+
+Her işaretin bir puanı vardır. Toplam 100 ve üstü **zararlı**, 50-99 **şüpheli**
+sayılır. Daha düşük puanlar yalnızca `--ayrintili` ile görünür.
+
+- **İmzalar:** `kurallar/temel.kural` içindeki desenler ve `--ozetler` ile
+  verilen SHA-256 listesi.
+- **Programlar (ELF):** paketleme, sonradan eklenmiş kod, geçersiz başlangıç
+  adresi, geçici klasörden kütüphane yükleme, dosya gizleyen işlev kancaları.
+- **Betikler:** ters kabuk, indirip çalıştırma, gizlenmiş komutlar, iz silme.
+  base64 ve `\xNN` ile gizlenmiş içerik açılıp yeniden incelenir.
+- **Konum:** sahte uzantı, geçici klasörde gizli program, setuid root.
+
+Yalnızca şüpheli olan bir dosya dpkg kaydıyla birebir uyuşuyorsa bulgu sayılmaz
+(libasan gibi geliştirici araçları).
+
+## `sistem` neye bakar
+
+- **Süreçler:** ters kabuk, bellekten ya da geçici klasörden çalışma, kendi
+  dosyasını silme, çekirdek süreci taklidi, zorla yüklenen kütüphane, listeden
+  gizlenmiş süreçler.
+- **Ağ:** açık portlar ve sahipleri, madenci portları, ham paket soketleri.
+- **Çekirdek:** gizlenmiş modüller, bilinen rootkitler, dosya ve bağlantı
+  gizleyen işlev kancaları, gizli klasörler, `/dev` içine saklanan dosyalar.
+- **Açılış:** systemd, cron, autostart, kabuk ayarları, udev,
+  `/etc/ld.so.preload` ve başlattıkları programlar.
+- **Hesaplar:** ikinci root, parolasız hesap, SSH anahtarları ve ayarları.
+- **Sistem programları:** kritik dosyaların dpkg kaydıyla karşılaştırılması.
+
+## Karantina
+
+`tara --karantina` ve `koru --karantina` yalnızca **zararlı** kararı verilen
+dosyaları alır. Sistem klasörlerindeki, paketlere ait ve oturum ayarı olan
+dosyalar yerinde bırakılıp bildirilir. Dosya önce şifresiz ama çalışamaz biçimde
+kopyalanır, kopya doğrulanır, asıl dosya en son kaldırılır.
+
+    antilirus karantina
+    antilirus karantina geri <numara>
+
+Geri konan dosya güvenilir sayılır ve yeniden alınmaz. `sudo` ile alınanlar
+`/var/lib/antilirus/karantina`, diğerleri `~/.local/share/antilirus/karantina`
+içindedir.
+
+## Canlı koruma
+
+`sudo` ile (fanotify, Linux 5.0 ve üstü) bütün diskler izlenir ve zararlı program
+başlamadan engellenir. `sudo` olmadan (inotify) İndirilenler, Masaüstü ve geçici
+klasörler gibi yerler izlenir; engelleme yapılamaz.
+
+## Bilinen sınırlar
+
+- Canlı koruma `bash betik.sh` gibi yorumlayıcıya verilen dosyayı engelleyemez;
+  dosya diske yazıldığında yakalar.
+- Karantina çalışan süreci durdurmaz, numarasını bildirir.
+- Canlı koruma bilgisayar açılınca kendiliğinden başlamaz.
+
+- Çekirdeğe yerleşmiş gelişmiş bir rootkit, çalışan sistemdeki her denetimi
+  kandırabilir. Kesin sonuç için diski başka bir sistemden taramak gerekir.
+- Sistem programlarının doğrulanması yalnızca Debian ve Ubuntu tabanlı
+  sistemlerde çalışır; kayıtlar aynı diskte durduğu için kesin kanıt değildir.
+- Çekirdek denetimleri sahte sistem ağacında sınandı, gerçek rootkitle değil.
+
+- Zip, tar gibi arşivlerin içi açılmaz.
+- 64 MB'den büyük dosyaların ilk 64 MB'si, betiklerin ilk 8 MB'si incelenir.
+- Zararlı aile imzaları gerçek örneklerle sınanmadı; kanıtlanmış bir
+  yakalama oranı yok.
+
+## Testler
+
+    cargo test
+
+Örnekler zararsızdır ve test sırasında üretilir.

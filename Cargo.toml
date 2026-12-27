@@ -1,0 +1,14 @@
+[package]
+name = "antilirus"
+version = "0.3.0"
+edition = "2021"
+description = "Linux için sıfırdan yazılmış antivirüs"
+build = "build.rs"
+
+# Bilerek bağımlılık yok: özet, desen arama ve ELF çözümleme bu depoda.
+[dependencies]
+
+[profile.release]
+overflow-checks = true
+lto = true
+codegen-units = 1

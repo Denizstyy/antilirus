@@ -1,0 +1,147 @@
+# AntiLiRus temel kuralları
+#
+# kural <Ad>
+#   kapsam her | elf | betik
+#   puan <1-100>          100 ve üstü toplam: zararlı, 50-99: şüpheli
+#   aciklama <metin>
+#   metin "..."           büyük/küçük harf duyarlı (\\ \" \n \xNN kaçışları)
+#   imetin "..."          büyük/küçük harf duyarsız
+#   hex "7f 45 ?? 46"     ?? herhangi bir bayt
+#   gerek hepsi | <sayı>  kaç farklı desen bulunmalı (varsayılan: hepsi)
+#   basta                 ilk desen dosyanın en başında olmalı
+#   enfazla <bayt>        dosya bundan büyükse kural uygulanmaz
+# son
+
+kural Test.EICAR
+  kapsam her
+  puan 100
+  aciklama Zararsız EICAR antivirüs test dosyası
+  metin "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
+  basta
+  enfazla 128
+son
+
+kural Botnet.Mirai
+  kapsam elf
+  puan 100
+  aciklama Mirai türevi IoT botnet izleri
+  metin "TSource Engine Query"
+  metin "/dev/watchdog"
+  metin "/dev/misc/watchdog"
+  metin "/bin/busybox"
+  metin "enable\x00"
+  metin "GETLOCALIP"
+  metin "listening tun0"
+  gerek 4
+son
+
+kural Botnet.Tsunami
+  kapsam elf
+  puan 100
+  aciklama Tsunami/Kaiten IRC botnet komutları
+  metin "TSUNAMI <target> <secs>"
+  metin "UNKNOWN <target> <secs>"
+  metin "PAN <target> <port> <secs>"
+  metin "UDP <target> <port> <secs>"
+  gerek 2
+son
+
+kural Botnet.XorDDoS
+  kapsam elf
+  puan 100
+  aciklama XorDDoS şifreleme anahtarı
+  metin "BB2FA36AAA9541F0"
+son
+
+kural ArkaKapi.BPFDoor
+  kapsam elf
+  puan 100
+  aciklama BPFDoor arka kapısının kilit dosyası ve gizlendiği süreç adları
+  metin "/var/run/haldrund.pid"
+  metin "/dev/shm/kdmtmpflush"
+  metin "hald-addon-acpi: listening on acpi kernel interface /proc/acpi/event"
+  gerek 1
+son
+
+kural Rootkit.Diamorphine
+  kapsam elf
+  puan 100
+  aciklama Diamorphine çekirdek rootkiti
+  metin "diamorphine_secret"
+son
+
+kural Rootkit.Diamorphine.Modul
+  kapsam elf
+  puan 100
+  aciklama Diamorphine çekirdek rootkiti
+  metin "diamorphine_init"
+  metin "diamorphine_cleanup"
+son
+
+kural Rootkit.Azazel
+  kapsam elf
+  puan 100
+  aciklama LD_PRELOAD tabanlı kullanıcı alanı rootkiti
+  metin "HIDE_THIS_SHELL"
+  metin "ld.so.preload"
+son
+
+kural Madenci.XMRig
+  kapsam elf
+  puan 60
+  aciklama XMRig kripto madencisi (kendin kurmadıysan zararlı say)
+  metin "donate.v2.xmrig.com"
+  metin "donate.ssl.xmrig.com"
+  metin "stratum+tcp://"
+  metin "stratum+ssl://"
+  metin "randomx"
+  metin "cryptonight"
+  gerek 3
+son
+
+kural Madenci.Betik
+  kapsam betik
+  puan 60
+  aciklama Kripto madencisi başlatan betik
+  imetin "stratum+tcp://"
+  imetin "stratum+ssl://"
+  imetin "--donate-level"
+  imetin "xmrig"
+  imetin "cryptonight"
+  gerek 2
+son
+
+kural WebKabugu.PHP.DogrudanCalistirma
+  kapsam betik
+  puan 100
+  aciklama Ziyaretçiden gelen veriyi komut olarak çalıştıran PHP kodu
+  imetin "eval($_POST["
+  imetin "eval($_GET["
+  imetin "eval($_REQUEST["
+  imetin "eval($_COOKIE["
+  imetin "assert($_POST["
+  imetin "assert($_GET["
+  imetin "assert($_REQUEST["
+  imetin "system($_GET["
+  imetin "system($_POST["
+  imetin "system($_REQUEST["
+  imetin "shell_exec($_GET["
+  imetin "shell_exec($_POST["
+  imetin "shell_exec($_REQUEST["
+  imetin "passthru($_GET["
+  imetin "passthru($_POST["
+  imetin "passthru($_REQUEST["
+  imetin "eval(base64_decode($_"
+  gerek 1
+son
+
+kural WebKabugu.PHP.GizliKod
+  kapsam betik
+  puan 70
+  aciklama Sıkıştırılmış ve kodlanmış PHP kodunu çalıştırıyor
+  imetin "eval(gzinflate(base64_decode("
+  imetin "eval(gzuncompress(base64_decode("
+  imetin "eval(str_rot13("
+  imetin "eval(gzinflate(str_rot13("
+  gerek 1
+son
