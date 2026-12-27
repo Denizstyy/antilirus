@@ -11,7 +11,7 @@ canlı koruma ve masaüstü penceresi hazır. Yeni bir projedir ve gerçek zarar
 
 Aynı komut yeni sürüme günceller. Kaldırmak için sonuna `-s kaldir` ekleyin.
 Betik son sürümü bu deponun
-[Releases](https://github.com/Denizstyy/antilirus/releases) sayfasından indirir ve
+[paketler](https://github.com/Denizstyy/antilirus/tree/paketler) dalından indirir ve
 SHA-256 özetini denetler. Şimdilik yalnızca 64 bit Intel/AMD (x86_64) desteklenir.
 Debian ve Ubuntu tabanlı sistemlerde `.deb`, diğerlerinde `.tar.gz` kurulur;
 diğerlerinde systemd, GTK 3 ve python3-gobject gerekir.

@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/Denizstyy/antilirus/main/kur.sh | sudo sh -s kaldir
 set -eu
 
-base=https://github.com/Denizstyy/antilirus/releases/latest/download
+base=https://raw.githubusercontent.com/Denizstyy/antilirus/paketler
 
 fail() {
     echo "AntiLiRus: $1" >&2
