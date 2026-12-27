@@ -16,7 +16,7 @@ use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::packages::{Check, PackageDb};
-use crate::quarantine::{keep_reason, Entry, Store};
+use crate::quarantine::{keep_reason, Entry, Store, ARCHIVE_REASON};
 use crate::scan::{Report, Scanner, Verdict};
 use crate::sys::{self, FanEvent};
 
@@ -89,7 +89,8 @@ impl Guard<'_> {
         if !self.quarantine || report.verdict() != Verdict::Malicious {
             return;
         }
-        if let Some(reason) = keep_reason(path, packages.as_ref()) {
+        let kept = if report.inside { Some(ARCHIVE_REASON) } else { keep_reason(path, packages.as_ref()) };
+        if let Some(reason) = kept {
             return (self.notify)(Event::Kept { path, reason: reason.into() });
         }
         let reason = report.findings.first().map_or("", |f| f.id.as_str());

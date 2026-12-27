@@ -145,3 +145,128 @@ kural WebKabugu.PHP.GizliKod
   imetin "eval(gzinflate(str_rot13("
   gerek 1
 son
+
+kural WebKabugu.PHP.BilinenKabuk
+  kapsam betik
+  puan 100
+  aciklama Bilinen bir PHP web kabuğunun izleri (WSO, c99, r57, b374k, p0wny)
+  metin "c99_buff_prepare"
+  metin "c99shell"
+  metin "r57shell"
+  metin "p0wny@shell"
+  metin "b374k shell"
+  metin "'FilesMan'"
+  metin "\"FilesMan\""
+  gerek 1
+son
+
+kural WebKabugu.PHP.BaslikKomutu
+  kapsam betik
+  puan 100
+  aciklama Ziyaretçinin gönderdiği başlık ya da çerezi komut olarak çalıştıran PHP kodu
+  imetin "eval($_SERVER["
+  imetin "system($_SERVER["
+  imetin "system($_COOKIE["
+  imetin "shell_exec($_COOKIE["
+  imetin "shell_exec($_SERVER["
+  imetin "passthru($_COOKIE["
+  imetin "passthru($_SERVER["
+  imetin "popen($_GET["
+  imetin "popen($_POST["
+  imetin "popen($_REQUEST["
+  imetin "eval(gzinflate(base64_decode($_"
+  gerek 1
+son
+
+kural WebKabugu.JSP
+  kapsam betik
+  puan 100
+  aciklama Ziyaretçiden gelen veriyi komut olarak çalıştıran JSP kodu
+  imetin "getRuntime().exec(request.getParameter("
+son
+
+kural Botnet.Gafgyt
+  kapsam elf
+  puan 100
+  aciklama Gafgyt/Bashlite botnetinin saldırı komutları
+  metin "HOLD Flooding %s"
+  metin "JUNK Flooding %s"
+  metin "UDP Flooding %s"
+  metin "TCP Flooding %s"
+  gerek 2
+son
+
+kural ArkaKapi.Meterpreter
+  kapsam elf
+  puan 100
+  aciklama Metasploit Meterpreter uzaktan yönetim aracı
+  metin "mettlesploit"
+son
+
+kural ArkaKapi.Meterpreter.Komutlar
+  kapsam betik
+  puan 80
+  aciklama Metasploit Meterpreter komut adları
+  metin "stdapi_fs_delete_file"
+  metin "stdapi_sys_process_execute"
+  metin "stdapi_net_config_get_interfaces"
+  metin "core_channel_open"
+  gerek 3
+son
+
+kural ArkaKapi.Sliver
+  kapsam elf
+  puan 100
+  aciklama Sliver uzaktan yönetim aracının hedefe kurulan parçası
+  metin "github.com/bishopfox/sliver/implant"
+son
+
+kural ArkaKapi.Merlin
+  kapsam elf
+  puan 100
+  aciklama Merlin uzaktan yönetim aracının hedefe kurulan parçası
+  metin "github.com/Ne0nd0g/merlin-agent"
+son
+
+kural Rootkit.Reptile
+  kapsam elf
+  puan 100
+  aciklama Reptile çekirdek rootkiti
+  metin "/reptile/reptile_"
+son
+
+kural Hirsiz.Mimipenguin
+  kapsam betik
+  puan 80
+  aciklama Bellekten oturum parolalarını çalan Mimipenguin aracı
+  imetin "mimipenguin"
+  imetin "gnome-keyring-daemon"
+  imetin "/proc/"
+son
+
+kural Fidye.Program
+  kapsam elf
+  puan 70
+  aciklama Dosyaları şifreleyip para isteyen program metinleri (fidye yazılımı)
+  imetin "your files have been encrypted"
+  imetin "all your files are encrypted"
+  imetin "your files are encrypted"
+  imetin ".onion"
+  imetin "bitcoin"
+  imetin "decryptor"
+  gerek 3
+son
+
+kural Fidye.Betik
+  kapsam betik
+  puan 80
+  aciklama Dosyaları şifreleyip para isteyen betik (fidye yazılımı)
+  imetin "openssl enc"
+  imetin "gpg --batch"
+  imetin "files have been encrypted"
+  imetin "files are encrypted"
+  imetin "bitcoin"
+  imetin "monero"
+  imetin ".onion"
+  gerek 3
+son

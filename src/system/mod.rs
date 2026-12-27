@@ -73,7 +73,7 @@ pub fn inspect(root: &Path, scanner: &Scanner) -> SystemReport {
 
 fn verify_packages(packages: Option<&PackageDb>, report: &mut SystemReport) {
     let Some(db) = packages else {
-        report.incomplete.push("Sistem programlarının özgünlüğü doğrulanamadı: bu denetim şimdilik yalnızca Debian ve Ubuntu tabanlı sistemlerde çalışıyor".into());
+        report.incomplete.push("Sistem programlarının özgünlüğü doğrulanamadı: bu denetim Debian, Ubuntu, Arch, Fedora ve benzerlerinde çalışır".into());
         return;
     };
     let files = db.critical();

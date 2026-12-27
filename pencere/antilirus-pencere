@@ -325,7 +325,7 @@ class Window(Gtk.ApplicationWindow):
             if data["okunamayan"]:
                 text += f" {len(data['okunamayan'])} yol okunamadı."
             if data["kismi"]:
-                text += f" {len(data['kismi'])} büyük dosyanın yalnızca bir bölümü incelendi."
+                text += f" {len(data['kismi'])} dosyanın yalnızca bir bölümü incelendi (büyük, parolalı ya da açılamayan arşiv)."
             self.summary.set_text(text)
             for item in found:
                 self.add_result(item["karar"], item["yol"], item["bulgular"], movable=True)

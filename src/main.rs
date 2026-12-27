@@ -11,7 +11,7 @@ use std::time::Instant;
 use antilirus::guard::{Event as GuardEvent, Guard};
 use antilirus::log::{self, Record};
 use antilirus::packages::{Check, PackageDb};
-use antilirus::quarantine::{is_root, keep_reason, running_from, Store};
+use antilirus::quarantine::{is_root, keep_reason, running_from, Store, ARCHIVE_REASON};
 use antilirus::rules::{builtin_text, RuleSet};
 use antilirus::scan::{parse_hashes, Finding, Report, Scanner, Verdict};
 use antilirus::system::{self, SystemReport};
@@ -232,7 +232,8 @@ fn quarantine_detections(s: &mut Summary) -> Result<(), String> {
     let store = open_store()?;
     let packages = PackageDb::load(Path::new("/"));
     for (path, report) in s.detections.iter().filter(|(_, r)| r.verdict() == Verdict::Malicious) {
-        let action = match keep_reason(path, packages.as_ref()) {
+        let reason = if report.inside { Some(ARCHIVE_REASON) } else { keep_reason(path, packages.as_ref()) };
+        let action = match reason {
             Some(reason) => format!("yerinde bırakıldı, {reason}"),
             None => move_to_store(&store, path, Some(&report.sha256), &report.findings[0].id).unwrap_or_else(|e| format!("yapılamadı, {e}")),
         };
@@ -666,7 +667,7 @@ fn human(s: &Summary, verbose: bool, seconds: f64) -> String {
         out += &format!("{} yol okunamadı; tarama eksik. Tam tarama için sudo ile çalıştır.\n", s.failed.len());
     }
     if !s.partial.is_empty() {
-        out += &format!("{} dosya çok büyük olduğu için yalnızca bir bölümü incelendi.\n", s.partial.len());
+        out += &format!("{} dosyanın yalnızca bir bölümü incelendi (çok büyük, parolalı, bozuk ya da açılamayan arşiv). Listesi için: --ayrintili\n", s.partial.len());
     }
     out
 }

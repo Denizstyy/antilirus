@@ -8,12 +8,17 @@ use std::path::Path;
 
 use crate::rules::RuleSet;
 use crate::sha256::{hex, Sha256};
+use crate::archive::{self, Budget, Member};
 use crate::{elf, script};
 
 /// Bundan büyük dosyaların tamamının özeti alınır ama yalnızca bu kadarı incelenir.
 pub const CONTENT_LIMIT: u64 = 64 * 1024 * 1024;
 const SCRIPT_LIMIT: usize = 8 * 1024 * 1024;
 const MAX_DEPTH: u32 = 3;
+/// İç içe arşivlerde inilen kat (deb içinde xz, onun içinde tar gibi).
+const MAX_ARCHIVE_DEPTH: u32 = 6;
+/// Bir arşivden en çok bu kadar bulgulu dosya bildirilir.
+const MAX_HITS: usize = 10;
 
 pub const SUSPICIOUS: u32 = 50;
 pub const MALICIOUS: u32 = 100;
@@ -69,6 +74,14 @@ pub struct Report {
     pub size: u64,
     /// İçeriğin yalnızca bir bölümü incelendi.
     pub partial: bool,
+    /// Karar dosyanın kendisinden değil, arşivin içindeki bir dosyadan geliyor.
+    pub inside: bool,
+}
+
+/// Arşivdeki şüpheli ya da zararlı bir dosya.
+struct Hit {
+    score: u32,
+    findings: Vec<Finding>,
 }
 
 impl Report {
@@ -122,10 +135,12 @@ impl Scanner {
             let f = Finding::new(name, 100, "Bilinen zararlı dosyanın birebir aynısı");
             report.findings.insert(0, f);
             report.score = report.score.saturating_add(100);
+            report.inside = false;
         }
         if self.allowed.contains(&digest) {
             report.findings = vec![Finding::new("Izinli", 0, "Karantinadan geri koyduğun için güvenilir sayıldı")];
             report.score = 0;
+            report.inside = false;
         }
         report.sha256 = digest;
         Ok(report)
@@ -141,10 +156,59 @@ impl Scanner {
         let complete = data.len() as u64 == size;
         let mut findings = self.inspect(data, kind, size, complete, 0);
         findings.extend(check_location(path, kind, mode, uid));
-        let seen = unique(findings);
-        let score = seen.iter().map(|f| f.score).sum();
-        let partial = !complete || (kind == FileKind::Script && data.len() > SCRIPT_LIMIT);
-        Report { findings: seen, score, sha256: String::new(), size, partial }
+        let mut seen = unique(findings);
+        let own: u32 = seen.iter().map(|f| f.score).sum();
+        let mut partial = !complete || (kind == FileKind::Script && data.len() > SCRIPT_LIMIT);
+
+        let mut hits = Vec::new();
+        if archive::is_archive(data) {
+            let mut budget = Budget::default();
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            self.scan_archive(&name, "", data, &mut budget, 1, &mut hits);
+            partial |= budget.incomplete;
+        }
+        // Puanlar dosyalar arasında toplanmaz: arşiv, içindeki en kötü dosya kadar kötüdür.
+        let worst = hits.iter().map(|h| h.score).max().unwrap_or(0);
+        hits.sort_by_key(|h| std::cmp::Reverse(h.score));
+        seen.extend(hits.into_iter().take(MAX_HITS).flat_map(|h| h.findings));
+        let inside = Verdict::from_score(own) != Verdict::Malicious && worst > own;
+        Report { findings: seen, score: own.max(worst), sha256: String::new(), size, partial, inside }
+    }
+
+    fn scan_archive(&self, name: &str, parents: &str, data: &[u8], budget: &mut Budget, depth: u32, hits: &mut Vec<Hit>) {
+        archive::open(name, data, budget, &mut |member, budget| {
+            let inner = if parents.is_empty() { member.name.clone() } else { format!("{parents} > {}", member.name) };
+            hits.extend(self.scan_member(&member, &inner));
+            if archive::is_archive(&member.data) {
+                if depth < MAX_ARCHIVE_DEPTH {
+                    self.scan_archive(&member.name, &inner, &member.data, budget, depth + 1, hits);
+                } else {
+                    budget.incomplete = true;
+                }
+            }
+        });
+    }
+
+    fn scan_member(&self, member: &Member, shown: &str) -> Option<Hit> {
+        let data = &member.data[..];
+        let path = Path::new(&member.name);
+        let kind = classify(data, path, member.mode);
+        let mut findings = self.inspect(data, kind, data.len() as u64, true, 0);
+        findings.extend(check_location(path, kind, member.mode, u32::MAX));
+        if !self.hashes.is_empty() {
+            if let Some(name) = self.hashes.get(&digest(data)) {
+                findings.insert(0, Finding::new(name, 100, "Bilinen zararlı dosyanın birebir aynısı"));
+            }
+        }
+        let mut findings = unique(findings);
+        let score = findings.iter().map(|f| f.score).sum();
+        if Verdict::from_score(score) == Verdict::Clean || self.allowed.contains(&digest(data)) {
+            return None;
+        }
+        for f in &mut findings {
+            f.description = format!("Arşivin içindeki {shown}: {}", f.description);
+        }
+        Some(Hit { score, findings })
     }
 
     fn inspect(&self, data: &[u8], kind: FileKind, size: u64, complete: bool, depth: u32) -> Vec<Finding> {
@@ -193,6 +257,12 @@ pub fn unique(findings: Vec<Finding>) -> Vec<Finding> {
     seen
 }
 
+fn digest(data: &[u8]) -> String {
+    let mut hash = Sha256::new();
+    hash.update(data);
+    hex(&hash.finish())
+}
+
 fn read_and_hash(file: &mut File, expected: u64) -> io::Result<(Vec<u8>, String, u64)> {
     let mut data = Vec::with_capacity(expected.min(CONTENT_LIMIT) as usize);
     file.take(CONTENT_LIMIT).read_to_end(&mut data)?;
@@ -234,7 +304,7 @@ fn classify(data: &[u8], path: &Path, mode: u32) -> FileKind {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let by_extension = matches!(
         extension(path).as_str(),
-        "sh" | "bash" | "zsh" | "py" | "pl" | "rb" | "php" | "phtml" | "js" | "desktop" | "service"
+        "sh" | "bash" | "zsh" | "py" | "pl" | "rb" | "php" | "phtml" | "js" | "jsp" | "desktop" | "service"
     );
     let startup = matches!(
         name.as_ref(),

@@ -302,6 +302,9 @@ fn transfer(from: &mut impl Read, to: &mut impl Write, plain: Plain) -> io::Resu
     }
 }
 
+/// Arşivde başka dosyalar da vardır ve içindeki zararlı kendiliğinden çalışamaz.
+pub const ARCHIVE_REASON: &str = "zararlı dosya arşivin içinde; arşivi silmek ya da 'karantina ekle' ile almak sana kaldı";
+
 /// Dosya kendiliğinden karantinaya alınmamalıysa nedenini söyler. Bu dosyaların
 /// kaybı sistemi ya da oturumu bozabilir; karar kullanıcıya bırakılır.
 pub fn keep_reason(path: &Path, packages: Option<&PackageDb>) -> Option<&'static str> {

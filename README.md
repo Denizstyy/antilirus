@@ -53,10 +53,13 @@ sayılır. Daha düşük puanlar yalnızca `--ayrintili` ile görünür.
 - **Programlar (ELF):** paketleme, sonradan eklenmiş kod, geçersiz başlangıç
   adresi, geçici klasörden kütüphane yükleme, dosya gizleyen işlev kancaları.
 - **Betikler:** ters kabuk, indirip çalıştırma, gizlenmiş komutlar, iz silme.
-  base64 ve `\xNN` ile gizlenmiş içerik açılıp yeniden incelenir.
+  base64 ve `\xNN` ile gizlenmiş, istenirse gzip'li içerik açılıp yeniden incelenir.
+- **Arşivler:** zip (jar, docx, apk dahil), tar, gzip, xz, zstd ve deb
+  dosyalarının içi, iç içe olsalar da açılıp aynı yollarla incelenir. Arşiv,
+  içindeki en kötü dosya kadar kötü sayılır; puanlar dosyalar arasında toplanmaz.
 - **Konum:** sahte uzantı, geçici klasörde gizli program, setuid root.
 
-Yalnızca şüpheli olan bir dosya dpkg kaydıyla birebir uyuşuyorsa bulgu sayılmaz
+Yalnızca şüpheli olan bir dosya paket kaydıyla (dpkg, pacman, rpm) birebir uyuşuyorsa bulgu sayılmaz
 (libasan gibi geliştirici araçları).
 
 ## `sistem` neye bakar
@@ -70,13 +73,14 @@ Yalnızca şüpheli olan bir dosya dpkg kaydıyla birebir uyuşuyorsa bulgu say�
 - **Açılış:** systemd, cron, autostart, kabuk ayarları, udev,
   `/etc/ld.so.preload` ve başlattıkları programlar.
 - **Hesaplar:** ikinci root, parolasız hesap, SSH anahtarları ve ayarları.
-- **Sistem programları:** kritik dosyaların dpkg kaydıyla karşılaştırılması.
+- **Sistem programları:** kritik dosyaların paket kaydıyla karşılaştırılması.
 
 ## Karantina
 
 `tara --karantina` ve `koru --karantina` yalnızca **zararlı** kararı verilen
 dosyaları alır. Sistem klasörlerindeki, paketlere ait ve oturum ayarı olan
-dosyalar yerinde bırakılıp bildirilir. Dosya önce şifresiz ama çalışamaz biçimde
+dosyalar yerinde bırakılıp bildirilir. İçinde zararlı bulunan arşive de
+dokunulmaz, çünkü başka dosyalarınız da olabilir. Dosya önce şifresiz ama çalışamaz biçimde
 kopyalanır, kopya doğrulanır, asıl dosya en son kaldırılır.
 
     antilirus karantina
@@ -103,11 +107,14 @@ klasörler gibi yerler izlenir; engelleme yapılamaz.
 
 - Çekirdeğe yerleşmiş gelişmiş bir rootkit, çalışan sistemdeki her denetimi
   kandırabilir. Kesin sonuç için diski başka bir sistemden taramak gerekir.
-- Sistem programlarının doğrulanması yalnızca Debian ve Ubuntu tabanlı
-  sistemlerde çalışır; kayıtlar aynı diskte durduğu için kesin kanıt değildir.
+- Sistem programları dpkg, pacman ve rpm (SQLite) kayıtlarıyla doğrulanır.
+  openSUSE ve Alpine desteklenmez. pacman ve rpm desteği deneme kayıtlarıyla
+  sınandı, kurulu bir Arch ya da Fedora'da değil. Kayıtlar aynı diskte durduğu
+  için sonuç kesin kanıt değildir.
 - Çekirdek denetimleri sahte sistem ağacında sınandı, gerçek rootkitle değil.
 
-- Zip, tar gibi arşivlerin içi açılmaz.
+- Parolalı arşivler, rar, 7z ve bzip2 açılmaz. Bir arşivden en çok 128 MB veri
+  açılır; tamamı incelenemeyen dosyalar `--ayrintili` ile listelenir.
 - 64 MB'den büyük dosyaların ilk 64 MB'si, betiklerin ilk 8 MB'si incelenir.
 - Zararlı aile imzaları gerçek örneklerle sınanmadı; kanıtlanmış bir
   yakalama oranı yok.
