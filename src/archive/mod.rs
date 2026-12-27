@@ -1,10 +1,14 @@
-//! Arşivlerin içindeki dosyaları tarayıcıya verir: zip, gzip, xz, zstd, tar ve deb.
+//! Arşivlerin içindeki dosyaları tarayıcıya verir: zip, 7z, tar, deb,
+//! gzip, xz, zstd ve bzip2.
 //!
 //! Küçük bir dosya terabaytlarca veriye açılabilir ("zip bombası"). Bu yüzden
 //! açılan toplam veri ve dosya sayısı `Budget` ile sınırlıdır; sınır aşılırsa
 //! o ana kadar açılan kısım taranır ve arşiv "tamamı incelenmedi" sayılır.
 
+mod bzip2;
+mod filter;
 mod inflate;
+mod sevenz;
 mod xz;
 mod zstd;
 
@@ -74,9 +78,11 @@ impl Output {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Format {
     Zip,
+    SevenZip,
     Gzip,
     Xz,
     Zstd,
+    Bzip2,
     Tar,
     Deb,
 }
@@ -87,6 +93,8 @@ fn format(data: &[u8]) -> Option<Format> {
         _ if data.starts_with(b"\x1f\x8b\x08") => Some(Format::Gzip),
         _ if data.starts_with(xz::MAGIC) => Some(Format::Xz),
         _ if data.starts_with(zstd::MAGIC) => Some(Format::Zstd),
+        _ if data.starts_with(sevenz::MAGIC) => Some(Format::SevenZip),
+        _ if bzip2::is_bzip2(data) => Some(Format::Bzip2),
         // Diğer `ar` dosyaları (.a) derleyici ara ürünüdür.
         _ if data.starts_with(b"!<arch>\ndebian-binary") => Some(Format::Deb),
         _ if data.get(257..262) == Some(b"ustar") && tar_checksum(data) => Some(Format::Tar),
@@ -102,6 +110,7 @@ pub fn is_archive(data: &[u8]) -> bool {
 pub fn open(name: &str, data: &[u8], budget: &mut Budget, visit: &mut dyn FnMut(Member, &mut Budget)) {
     match format(data) {
         Some(Format::Zip) => zip(data, budget, visit),
+        Some(Format::SevenZip) => sevenz::open(data, budget, visit),
         Some(Format::Tar) => tar(data, budget, visit),
         Some(Format::Deb) => deb(data, budget, visit),
         Some(kind) => {
@@ -109,6 +118,7 @@ pub fn open(name: &str, data: &[u8], budget: &mut Budget, visit: &mut dyn FnMut(
             let complete = match kind {
                 Format::Gzip => gunzip_into(data, &mut out),
                 Format::Xz => xz::unpack(data, &mut out),
+                Format::Bzip2 => bzip2::unpack(data, &mut out),
                 _ => zstd::unpack(data, &mut out),
             };
             budget.incomplete |= !complete;
@@ -142,7 +152,7 @@ impl Budget {
 fn stem(name: &str) -> String {
     let base = name.rsplit('/').next().unwrap_or(name);
     match base.rsplit_once('.') {
-        Some((stem, "tgz" | "txz")) => format!("{stem}.tar"),
+        Some((stem, "tgz" | "txz" | "tbz2" | "tbz" | "tzst")) => format!("{stem}.tar"),
         Some((stem, _)) if !stem.is_empty() => stem.into(),
         _ => base.into(),
     }
@@ -366,7 +376,7 @@ fn deb(data: &[u8], budget: &mut Budget, visit: &mut dyn FnMut(Member, &mut Budg
         if !budget.entry() {
             return;
         }
-        // bzip2 ve lzma açılamıyor.
+        // Eski .tar.lzma açılamıyor.
         budget.incomplete |= name.contains(".tar.") && !is_archive(body);
         visit(Member { name, mode: 0, data: Cow::Borrowed(body) }, budget);
         pos += 60 + body.len() + body.len() % 2;

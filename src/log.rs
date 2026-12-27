@@ -18,7 +18,7 @@ const MAX_SIZE: u64 = 5 * 1024 * 1024;
 #[derive(Debug, PartialEq, Default)]
 pub struct Record {
     pub time: u64,
-    /// `basladi`, `bulgu`, `karantina` ya da `uyari`
+    /// `basladi`, `bulgu`, `sistem`, `karantina` ya da `uyari`
     pub kind: String,
     /// `zararli`, `supheli` ya da boş
     pub verdict: String,

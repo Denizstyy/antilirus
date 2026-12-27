@@ -1,6 +1,6 @@
-//! XZ kapsayıcısı ve LZMA2 çözücü. Yalnızca süzgeçsiz (LZMA2) bloklar açılır.
+//! XZ kapsayıcısı, LZMA2 ve LZMA çözücü. Blokta x86 ve delta süzgeci olabilir.
 
-use super::Output;
+use super::{filter, Output};
 
 pub const MAGIC: &[u8] = b"\xfd7zXZ\0";
 
@@ -44,12 +44,30 @@ fn stream(data: &[u8], start: usize, out: &mut Output) -> Option<usize> {
                 number(header, &mut at)?;
             }
         }
-        // Tek süzgeç ve o da LZMA2 (0x21) olmalı.
-        if flags & 3 != 0 || number(header, &mut at)? != 0x21 {
-            return None;
+        // LZMA2 (0x21) en sonda olmalı; öncekiler açıldıktan sonra uygulanır.
+        let mut filters = Vec::new();
+        for i in 0..=flags & 3 {
+            let id = number(header, &mut at)?;
+            let len = number(header, &mut at)? as usize;
+            let props = header.get(at..at.checked_add(len)?)?;
+            at += len;
+            match (id, props) {
+                (0x21, [_]) if i == flags & 3 => {}
+                (3, [distance]) if i < flags & 3 => filters.push(Some(usize::from(*distance) + 1)),
+                (4, []) if i < flags & 3 => filters.push(None),
+                _ => return None,
+            }
         }
         let begin = pos;
-        pos = lzma2(data, pos, out)?;
+        let from = out.data.len();
+        let end = lzma2(data, pos, out);
+        for f in filters.iter().rev() {
+            match f {
+                Some(distance) => filter::delta(&mut out.data[from..], *distance),
+                None => filter::x86(&mut out.data[from..]),
+            }
+        }
+        pos = end?;
         pos += (4 - (pos - begin) % 4) % 4 + check;
     }
     let begin = pos;
@@ -76,7 +94,13 @@ fn number(data: &[u8], pos: &mut usize) -> Option<u64> {
     None
 }
 
-fn lzma2(data: &[u8], mut pos: usize, out: &mut Output) -> Option<usize> {
+/// Kapsayıcısız LZMA verisi; açılmış boyutu bilinmelidir.
+pub fn lzma(data: &[u8], props: u8, size: usize, out: &mut Output) -> Option<()> {
+    let dict = out.data.len();
+    Lzma::new(props)?.run(data, out, dict, size)
+}
+
+pub fn lzma2(data: &[u8], mut pos: usize, out: &mut Output) -> Option<usize> {
     let mut dict = out.data.len();
     let mut lzma: Option<Lzma> = None;
     loop {
@@ -105,7 +129,8 @@ fn lzma2(data: &[u8], mut pos: usize, out: &mut Output) -> Option<usize> {
             dict = out.data.len();
         }
         if reset >= 2 {
-            lzma = Some(Lzma::new(*data.get(pos)?)?);
+            // LZMA2 bağlam bitlerini LZMA'dan daha dar tutar.
+            lzma = Some(Lzma::new(*data.get(pos)?).filter(|l| l.literal.len() <= 16)?);
             pos += 1;
         } else if reset == 1 {
             lzma.as_mut()?.reset();
@@ -116,7 +141,7 @@ fn lzma2(data: &[u8], mut pos: usize, out: &mut Output) -> Option<usize> {
     }
 }
 
-struct Range<'a> {
+pub struct Range<'a> {
     data: &'a [u8],
     pos: usize,
     range: u32,
@@ -124,7 +149,7 @@ struct Range<'a> {
 }
 
 impl<'a> Range<'a> {
-    fn new(data: &'a [u8]) -> Option<Self> {
+    pub fn new(data: &'a [u8]) -> Option<Self> {
         let head = data.get(..5)?;
         Some(Range { data, pos: 5, range: u32::MAX, code: u32::from_be_bytes([head[1], head[2], head[3], head[4]]) })
     }
@@ -138,7 +163,7 @@ impl<'a> Range<'a> {
         Some(())
     }
 
-    fn bit(&mut self, p: &mut u16) -> Option<usize> {
+    pub fn bit(&mut self, p: &mut u16) -> Option<usize> {
         self.normalise()?;
         let bound = (self.range >> 11) * u32::from(*p);
         Some(if self.code < bound {
@@ -186,7 +211,8 @@ impl<'a> Range<'a> {
     }
 }
 
-const HALF: u16 = 1024;
+/// Eşit olasılık.
+pub const HALF: u16 = 1024;
 
 struct Lengths {
     choice: [u16; 2],
@@ -236,7 +262,8 @@ impl Lzma {
     fn new(props: u8) -> Option<Self> {
         let p = u32::from(props);
         let (lc, lp, pb) = (p % 9, p / 9 % 5, p / 45);
-        if pb > 4 || lc + lp > 4 {
+        // Daha büyüğü geçerli ama kullanılmaz; her blokta megabaytlarca tablo ister.
+        if pb > 4 || lc + lp > 8 {
             return None;
         }
         Some(Lzma {

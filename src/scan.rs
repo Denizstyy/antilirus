@@ -319,6 +319,11 @@ fn classify(data: &[u8], path: &Path, mode: u32) -> FileKind {
     }
 }
 
+/// `bash dosya` gibi bir yorumlayıcıya verilebilecek bir metin mi?
+pub fn is_script(head: &[u8], path: &Path, mode: u32) -> bool {
+    classify(head, path, mode) == FileKind::Script
+}
+
 /// Dosyanın içeriğinden bağımsız, adı ve yeriyle ilgili işaretler.
 fn check_location(path: &Path, kind: FileKind, mode: u32, uid: u32) -> Vec<Finding> {
     let mut out = Vec::new();

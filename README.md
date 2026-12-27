@@ -54,8 +54,8 @@ sayılır. Daha düşük puanlar yalnızca `--ayrintili` ile görünür.
   adresi, geçici klasörden kütüphane yükleme, dosya gizleyen işlev kancaları.
 - **Betikler:** ters kabuk, indirip çalıştırma, gizlenmiş komutlar, iz silme.
   base64 ve `\xNN` ile gizlenmiş, istenirse gzip'li içerik açılıp yeniden incelenir.
-- **Arşivler:** zip (jar, docx, apk dahil), tar, gzip, xz, zstd ve deb
-  dosyalarının içi, iç içe olsalar da açılıp aynı yollarla incelenir. Arşiv,
+- **Arşivler:** zip (jar, docx, apk dahil), 7z, tar, gzip, bzip2, xz, zstd ve
+  deb dosyalarının içi, iç içe olsalar da açılıp aynı yollarla incelenir. Arşiv,
   içindeki en kötü dosya kadar kötü sayılır; puanlar dosyalar arasında toplanmaz.
 - **Konum:** sahte uzantı, geçici klasörde gizli program, setuid root.
 
@@ -93,14 +93,21 @@ içindedir.
 ## Canlı koruma
 
 `sudo` ile (fanotify, Linux 5.0 ve üstü) bütün diskler izlenir ve zararlı program
-başlamadan engellenir. Bulgular `/var/log/antilirus/olaylar.log` dosyasına
+başlamadan engellenir. Zararlı bulunan betik `bash dosya.sh` ile de açılamaz: yeni
+yazılan her betik, taraması bitene dek bekletilir. Zararlıysa hiçbir program
+okuyamaz; silebilir ya da karantinaya alabilirsiniz. Koruma açılırken
+İndirilenler, Masaüstü ve geçici klasörler taranır, sistem de 15 dakikada bir
+denetlenip yalnızca yeni bulgular bildirilir.
+
+Bulgular `/var/log/antilirus/olaylar.log` dosyasına
 yazılır ve masaüstünde bildirilir. `sudo` olmadan (inotify) İndirilenler, Masaüstü ve geçici
 klasörler gibi yerler izlenir; engelleme yapılamaz.
 
 ## Bilinen sınırlar
 
-- Canlı koruma `bash betik.sh` gibi yorumlayıcıya verilen dosyayı engelleyemez;
-  dosya diske yazıldığında yakalar.
+- Koruma açılmadan önce, yukarıdaki klasörlerin dışına konmuş bir betik
+  `bash betik.sh` ile çalıştırılırsa engellenmez; `tara` ile bulunur.
+  `curl ... | sh` gibi diske yazılmayan kod da görülmez.
 - Karantina çalışan süreci durdurmaz, numarasını bildirir.
 - Canlı koruma açıkken `--karantina` kendiliğinden kullanılmaz; açmak için
   `paket/antilirus.service` içindeki nota bakın.
@@ -113,7 +120,7 @@ klasörler gibi yerler izlenir; engelleme yapılamaz.
   için sonuç kesin kanıt değildir.
 - Çekirdek denetimleri sahte sistem ağacında sınandı, gerçek rootkitle değil.
 
-- Parolalı arşivler, rar, 7z ve bzip2 açılmaz. Bir arşivden en çok 128 MB veri
+- Parolalı arşivler, rar ve PPMd ile sıkıştırılmış 7z açılmaz. Bir arşivden en çok 128 MB veri
   açılır; tamamı incelenemeyen dosyalar `--ayrintili` ile listelenir.
 - 64 MB'den büyük dosyaların ilk 64 MB'si, betiklerin ilk 8 MB'si incelenir.
 - Zararlı aile imzaları gerçek örneklerle sınanmadı; kanıtlanmış bir

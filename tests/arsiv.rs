@@ -1,4 +1,4 @@
-//! Arşiv taraması. Örnekler standart araçlarla (gzip, xz, zstd, zip, tar) üretilmiş
+//! Arşiv taraması. Örnekler standart araçlarla (gzip, xz, zstd, bzip2, 7z, zip, tar) üretilmiş
 //! küçük, zararsız dosyalardır; içlerinde ayrılmış bir test adresi (203.0.113.5) vardır.
 
 use std::fs;
@@ -23,6 +23,19 @@ const TAR_ZST: &str = "\
     41542e004479460b07422cdcf8d8101e107d57bd2a2a278967dd2a4b15a3b87d781ced8777af3423e5999592f0e3b7805c247439d43a77498cd66db7\
     f1bdbdb7b7bdf73ff6621af6aa5411d17496172070292823e9d13b683d18fb1744856403a81279dc590184014d4121ad6a41d30ac6d438809c4060d7\
     9c14bd7ae8290e920f5416940053004b93f802ff309c0b\
+";
+const TAR_BZ2: &str = "\
+    425a68393141592653597c8502240000d4dfc1ce906903ff8140040c007eefdf500200020006083000dad611a9a53ca7a9b49ea034037aa681903688\
+    7a8565321a00000119a0009a6092526d47904006834068001a69c3bdeced612a6a9a66484cf042283312b5110b2c91df51170421810e2c7ce3d03a30\
+    8ad5abf213992e09054f721c685a3d8442d2500157a118913200071200060de1110014424a1ef950662158a864a511ae11f82229a663bc9ad9b1c1cd\
+    5cd053cfdd8c05e2ab01da44074ae4f97672dd7dd57d1ce2b6c4eb20093354094dd0eceae2ac9649c12b58d3de093f7cce424e5f9ea374f60d628c86\
+    481a5083f8bb9229c28483e4281120\
+";
+const YEDI_ZIP: &str = "\
+    377abcaf271c00045f2c5903b0000000000000002000000000000000a0b2516a01003b6d6572686162610a23212f62696e2f73680a62617368202d69\
+    203e26202f6465762f7463702f3230332e302e3131332e352f3434343420303e26310a000000813307ae0fd1f2fbfd40c090d2ff7d694d82b19f2e29\
+    e53a29f03befd42e655c6c0bc316a24d64273d4b4789f71446c2b1dc35683a7a704fbbacd69aa43f60031ae3c3f9c1fcc00fde023ace2ef780531ec3\
+    1c19e07591c0a28931b3d724bb2bddb573da5d3e2547f0140000000017064001097000070b01000123030101055d001000000c7e0a019573be7e0000\
 ";
 const ZIP: &str = "\
     504b030414000000080009899b5d178958970d000000a00000000a0000006e6f746c61722e747874cb4d2dca484c4a54c81da43400504b0304140000\
@@ -75,7 +88,7 @@ fn scan(args: &[&str], path: &Path) -> (i32, String) {
 #[test]
 fn every_format_is_opened() {
     let d = dir("arsiv-bicim");
-    for (name, data) in [("a.tar.gz", TAR_GZ), ("a.tar.xz", TAR_XZ), ("a.tar.zst", TAR_ZST), ("a.zip", ZIP), ("a.deb", DEB)] {
+    for (name, data) in [("a.tar.gz", TAR_GZ), ("a.tar.xz", TAR_XZ), ("a.tar.zst", TAR_ZST), ("a.tar.bz2", TAR_BZ2), ("a.7z", YEDI_ZIP), ("a.zip", ZIP), ("a.deb", DEB)] {
         let path = d.join(name);
         fs::write(&path, bytes(data)).unwrap();
         let (code, out) = scan(&[], &path);
@@ -99,7 +112,7 @@ fn broken_and_locked_archives_are_reported_as_partial() {
     let (code, out) = scan(&["--ayrintili"], &d.join("parolali.zip"));
     assert!(code == 0 && out.contains("[kısmen incelendi]"), "{out}");
 
-    for data in [TAR_GZ, TAR_XZ, TAR_ZST, ZIP, DEB].map(bytes) {
+    for data in [TAR_GZ, TAR_XZ, TAR_ZST, TAR_BZ2, YEDI_ZIP, ZIP, DEB].map(bytes) {
         for end in 0..data.len() {
             antilirus::archive::open("x", &data[..end], &mut Default::default(), &mut |_, _| {});
         }

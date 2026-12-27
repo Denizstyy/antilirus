@@ -27,7 +27,8 @@ Kullanım:
                               açılış kayıtları, SSH ve sistem programları
   antilirus koru [klasör]...  Yeni ve değişen dosyaları anında tarar; kapatana
                               kadar çalışır (Ctrl+C). sudo ile bütün diskleri
-                              izler ve zararlı programı başlamadan engeller
+                              izler, zararlı programı başlamadan engeller ve
+                              sistemi 15 dakikada bir denetler
   antilirus karantina         Karantinadaki dosyaları listeler
   antilirus karantina ekle [--zorla] <dosya>...
   antilirus karantina geri <numara> [--hedef <yol>]
@@ -357,6 +358,13 @@ fn record(event: &GuardEvent) -> Record {
         GuardEvent::Kept { path, reason } => {
             Record { kind: "uyari".into(), path: path.to_string_lossy().into(), text: format!("Karantinaya alınmadı: {reason}"), ..base }
         }
+        GuardEvent::System(item) => Record {
+            kind: "sistem".into(),
+            verdict: verdict_id(item.verdict()).into(),
+            path: format!("{}: {}", item.area, item.subject),
+            text: item.findings.iter().map(|f| f.description.as_str()).collect::<Vec<_>>().join("; "),
+            ..base
+        },
         GuardEvent::Warning(text) => Record { kind: "uyari".into(), text: text.clone(), ..base },
     }
 }
@@ -417,6 +425,8 @@ fn notify_desktop() -> Result<u8, String> {
             ("bulgu", "zararli") if r.blocked => "Zararlı program engellendi",
             ("bulgu", "zararli") => "Zararlı dosya bulundu",
             ("bulgu", _) => "Şüpheli dosya bulundu",
+            ("sistem", "zararli") => "Sistemde zararlı etkinlik bulundu",
+            ("sistem", _) => "Sistemde şüpheli bir durum bulundu",
             ("karantina", _) => "Dosya karantinaya alındı",
             _ => return,
         };
@@ -453,6 +463,7 @@ fn describe(event: GuardEvent) -> String {
             }
             out
         }
+        GuardEvent::System(item) => describe_item(item),
         GuardEvent::Quarantined(entry) => format!("[karantina] {}: alındı, numarası {}\n", show(&entry.path), entry.id),
         GuardEvent::Kept { path, reason } => format!("[karantina] {}: yerinde bırakıldı, {}\n", show(path), clean(&reason)),
         GuardEvent::Warning(text) => format!("[uyarı] {}\n", clean(&text)),
@@ -492,13 +503,18 @@ fn inspect_system(o: &Options) -> Result<u8, String> {
     })
 }
 
+fn describe_item(i: &system::Item) -> String {
+    let mut out = format!("[{}] {}: {}  (puan {})\n", label(i.verdict()), i.area, clean(&i.subject), i.score());
+    for f in &i.findings {
+        out += &format!("    {:>3}  {}: {}\n", f.score, clean(&f.id), clean(&f.description));
+    }
+    out
+}
+
 fn system_human(r: &SystemReport, verbose: bool) -> String {
     let mut out = String::new();
     for i in r.items.iter().filter(|i| verbose || i.verdict() != Verdict::Clean) {
-        out += &format!("[{}] {}: {}  (puan {})\n", label(i.verdict()), i.area, clean(&i.subject), i.score());
-        for f in &i.findings {
-            out += &format!("    {:>3}  {}: {}\n", f.score, clean(&f.id), clean(&f.description));
-        }
+        out += &describe_item(i);
     }
     out += "\nYapılan denetimler:\n";
     r.checked.iter().for_each(|c| out += &format!("  - {}\n", clean(c)));

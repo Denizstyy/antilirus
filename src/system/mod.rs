@@ -32,6 +32,20 @@ impl Item {
     }
 }
 
+impl Item {
+    /// Aynı bulguyu sonraki denetimde tanımak için. Süreç numarası her
+    /// başlatmada değiştiğinden sayılmaz.
+    pub fn key(&self) -> String {
+        let subject = match self.subject.split_once("süreç ") {
+            Some((before, after)) => format!("{before}süreç {}", after.trim_start_matches(|c: char| c.is_ascii_digit())),
+            None => self.subject.clone(),
+        };
+        let mut ids: Vec<&str> = self.findings.iter().map(|f| f.id.as_str()).collect();
+        ids.sort_unstable();
+        format!("{}|{subject}|{}", self.area, ids.join(",")).replace(char::is_control, " ")
+    }
+}
+
 #[derive(Default)]
 pub struct SystemReport {
     pub items: Vec<Item>,
@@ -149,4 +163,16 @@ fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R>
     let mut done = done.into_inner().expect("sonuç kilidi");
     done.sort_by_key(|(i, _)| *i);
     done.into_iter().map(|(_, r)| r).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restarted_process_keeps_its_key() {
+        let item = |pid: u32| Item { area: "süreç", subject: format!("x (süreç {pid}): /tmp/x1"), findings: vec![Finding::new("A", 60, "")] };
+        assert_eq!(item(12).key(), item(3456).key());
+        assert_eq!(item(12).key(), "süreç|x (süreç ): /tmp/x1|A");
+    }
 }

@@ -10,6 +10,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 pub const FAN_CLOSE_WRITE: u64 = 0x8;
+pub const FAN_OPEN_PERM: u64 = 0x1_0000;
 pub const FAN_OPEN_EXEC_PERM: u64 = 0x4_0000;
 pub const FAN_Q_OVERFLOW: u64 = 0x4000;
 pub const FAN_ALLOW: u32 = 1;
@@ -72,6 +73,19 @@ pub fn mark_filesystem(group: &File, mask: u64, path: &Path) -> io::Result<()> {
     let path = c_path(path)?;
     // SAFETY: path çağrı boyunca geçerli, sıfırla biten bir metin.
     match unsafe { fanotify_mark(group.as_raw_fd(), FAN_MARK_ADD_FILESYSTEM, mask, AT_FDCWD, path.as_ptr()) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+/// Tek dosyanın her açılışında izin sorar (`on`) ya da bundan vazgeçer.
+/// `follow`: yol `/proc/self/fd/N` gibi izlenmesi gereken bir bağ.
+pub fn mark_open(group: &File, path: &Path, on: bool, follow: bool) -> io::Result<()> {
+    const DONT_FOLLOW: c_uint = 0x4;
+    let flags = if on { 0x1 } else { 0x2 } | if follow { 0 } else { DONT_FOLLOW };
+    let path = c_path(path)?;
+    // SAFETY: path çağrı boyunca geçerli, sıfırla biten bir metin.
+    match unsafe { fanotify_mark(group.as_raw_fd(), flags, FAN_OPEN_PERM, AT_FDCWD, path.as_ptr()) } {
         0 => Ok(()),
         _ => Err(io::Error::last_os_error()),
     }
