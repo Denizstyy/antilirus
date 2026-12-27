@@ -23,13 +23,14 @@ for unit in antilirus.service antilirus-guncelle.service antilirus-guncelle.time
     put 644 "paket/$unit" "usr/lib/systemd/system/$unit"
 done
 put 644 README.md usr/share/doc/antilirus/README.md
+put 644 LICENSE usr/share/doc/antilirus/copyright
 
 mkdir -p "$out"
 name=antilirus-$version-linux-x86_64
 mkdir "$work/$name"
 cp -r "$root" "$work/$name/kok"
 install -m 755 paket/kur.sh "$work/$name/kur.sh"
-cp README.md "$work/$name/"
+cp README.md LICENSE "$work/$name/"
 tar -C "$work" --owner=0 --group=0 -czf "$out/$name.tar.gz" "$name"
 
 mkdir -p "$root/DEBIAN" "$root/var/lib/antilirus"

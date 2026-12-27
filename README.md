@@ -113,3 +113,8 @@ klasörler gibi yerler izlenir; engelleme yapılamaz.
     cargo test
 
 Örnekler zararsızdır ve test sırasında üretilir.
+
+## Lisans
+
+AntiLiRus, [GNU Genel Kamu Lisansı sürüm 3](LICENSE) (GPL-3.0) ile dağıtılır.
+Hiçbir garanti verilmez.
