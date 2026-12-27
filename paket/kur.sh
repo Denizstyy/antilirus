@@ -11,10 +11,11 @@ usr/bin/antilirus-pencere
 usr/lib/systemd/system/antilirus.service
 usr/lib/systemd/system/antilirus-guncelle.service
 usr/lib/systemd/system/antilirus-guncelle.timer
-usr/share/applications/antilirus.desktop
+usr/share/applications/org.antilirus.Pencere.desktop
 usr/share/icons/hicolor/scalable/apps/antilirus.svg
 usr/share/polkit-1/actions/org.antilirus.policy
 usr/share/doc/antilirus/README.md
+usr/share/doc/antilirus/copyright
 etc/xdg/autostart/antilirus-bildirim.desktop"
 
 case "${1:-kur}" in
@@ -30,6 +31,11 @@ kur)
         install -D -m "$mode" "$here/kok/$f" "/$f.yeni"
         mv -f "/$f.yeni" "/$f"
     done
+    # 0.4.0 ve öncesindeki ad.
+    rm -f /usr/share/applications/antilirus.desktop
+    # Eski simge önbelleği yeni simgeyi gizler.
+    gtk-update-icon-cache -qtf /usr/share/icons/hicolor 2>/dev/null || true
+    update-desktop-database -q 2>/dev/null || true
     install -d -m 755 /var/lib/antilirus
     # Olay kaydını yönetici grubu okuyabilsin.
     group=root

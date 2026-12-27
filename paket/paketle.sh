@@ -15,7 +15,7 @@ put() { install -D -m "$1" "$2" "$root/$3"; }
 put 755 "target/$target/release/antilirus" usr/bin/antilirus
 strip "$root/usr/bin/antilirus"
 put 755 pencere/antilirus-pencere usr/bin/antilirus-pencere
-put 644 pencere/antilirus.desktop usr/share/applications/antilirus.desktop
+put 644 pencere/org.antilirus.Pencere.desktop usr/share/applications/org.antilirus.Pencere.desktop
 put 644 pencere/antilirus-bildirim.desktop etc/xdg/autostart/antilirus-bildirim.desktop
 put 644 pencere/antilirus.svg usr/share/icons/hicolor/scalable/apps/antilirus.svg
 put 644 paket/org.antilirus.policy usr/share/polkit-1/actions/org.antilirus.policy
@@ -52,3 +52,4 @@ Description: Linux için sıfırdan yazılmış antivirüs
  Canlı koruma zararlı programları başlamadan engeller.
 CONTROL
 dpkg-deb --root-owner-group --build "$root" "$out/antilirus_${version}_amd64.deb"
+(cd "$out" && sha256sum "antilirus_${version}_amd64.deb" "$name.tar.gz" >SHA256SUMS)

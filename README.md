@@ -7,12 +7,16 @@ canlı koruma ve masaüstü penceresi hazır. Yeni bir projedir ve gerçek zarar
 
 ## Kurulum
 
-Debian ve Ubuntu tabanlı sistemler:
+    curl -fsSL https://raw.githubusercontent.com/Denizstyy/antilirus/main/kur.sh | sudo sh
 
-    sudo apt install ./antilirus_0.4.0_amd64.deb
+Aynı komut yeni sürüme günceller. Kaldırmak için sonuna `-s kaldir` ekleyin.
+Betik son sürümü bu deponun
+[Releases](https://github.com/Denizstyy/antilirus/releases) sayfasından indirir ve
+SHA-256 özetini denetler. Şimdilik yalnızca 64 bit Intel/AMD (x86_64) desteklenir.
+Debian ve Ubuntu tabanlı sistemlerde `.deb`, diğerlerinde `.tar.gz` kurulur;
+diğerlerinde systemd, GTK 3 ve python3-gobject gerekir.
 
-Diğerleri: `.tar.gz` paketini açıp `sudo ./kur.sh` (systemd, GTK 3 ve
-python3-gobject gerekir). Paketleri kaynaktan üretmek için: `./paket/paketle.sh`.
+Paketleri kaynaktan üretmek için: `./paket/paketle.sh`.
 
 Canlı koruma kurulumda kapalıdır. Pencereden ya da şöyle açılır:
 

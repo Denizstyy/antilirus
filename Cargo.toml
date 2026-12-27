@@ -1,6 +1,6 @@
 [package]
 name = "antilirus"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 description = "Linux için sıfırdan yazılmış antivirüs"
 license = "GPL-3.0-only"

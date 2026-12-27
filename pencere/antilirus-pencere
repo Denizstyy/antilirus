@@ -11,9 +11,12 @@ import time
 
 import gi
 
+gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
+# Masaüstü, pencereyi aynı addaki .desktop dosyasıyla eşleştirip simgesini bulur.
+APP_ID = "org.antilirus.Pencere"
 PROGRAM = "/usr/bin/antilirus"
 SERVICE = "antilirus.service"
 LOG = "/var/log/antilirus/olaylar.log"
@@ -469,7 +472,7 @@ class Window(Gtk.ApplicationWindow):
 
 class App(Gtk.Application):
     def __init__(self):
-        super().__init__(application_id="org.antilirus.Pencere")
+        super().__init__(application_id=APP_ID)
 
     def do_startup(self):
         Gtk.Application.do_startup(self)
@@ -479,8 +482,6 @@ class App(Gtk.Application):
 
     @staticmethod
     def get_window_screen():
-        from gi.repository import Gdk
-
         return Gdk.Screen.get_default()
 
     def do_activate(self):
@@ -490,4 +491,6 @@ class App(Gtk.Application):
 
 
 if __name__ == "__main__":
+    GLib.set_prgname(APP_ID)
+    Gdk.set_program_class(APP_ID)
     App().run()
